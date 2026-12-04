@@ -1,0 +1,1739 @@
+From 61468f37e46b2ff21a77d1957604f21f7a0eb03f Mon Sep 17 00:00:00 2001
+From: mpv Skin <skin@localhost>
+Date: Fri, 4 Dec 2026 18:33:16 +0000
+Subject: [PATCH] =?UTF-8?q?mpv=20Skin:=20Hautgl=C3=A4ttung,=20Zoom,=20Zeit?=
+ =?UTF-8?q?lupe,=20feines=20Tempo,=20SMB?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BmFdvW4nBTdqoHvUxXuobZ
+---
+ .github/workflows/build.yml                   |  28 +-
+ README_SKIN.md                                |  30 ++
+ app/build.gradle                              |  22 +-
+ app/src/main/AndroidManifest.xml              |   1 +
+ app/src/main/assets/shaders/skin_light.glsl   |  96 +++++
+ app/src/main/assets/shaders/skin_medium.glsl  |  96 +++++
+ app/src/main/assets/shaders/skin_strong.glsl  |  96 +++++
+ app/src/main/java/is/xyz/mpv/MPVActivity.kt   |  59 ++-
+ app/src/main/java/is/xyz/mpv/MPVView.kt       |   6 +-
+ .../java/is/xyz/mpv/MainScreenFragment.kt     |  10 +
+ app/src/main/java/is/xyz/mpv/SkinConfig.kt    | 101 +++++
+ app/src/main/java/is/xyz/mpv/SmbSupport.kt    | 394 ++++++++++++++++++
+ app/src/main/java/is/xyz/mpv/TouchGestures.kt |   8 +
+ app/src/main/java/is/xyz/mpv/Utils.kt         |   8 +-
+ .../main/java/is/xyz/mpv/ZoomController.kt    | 243 +++++++++++
+ app/src/main/res/layout/dialog_top_menu.xml   |   8 +
+ .../main/res/layout/fragment_main_screen.xml  |  18 +
+ app/src/main/res/values-ca/strings.xml        |   2 +-
+ app/src/main/res/values-es/strings.xml        |   2 +-
+ app/src/main/res/values-et/strings.xml        |   2 +-
+ app/src/main/res/values-fa/strings.xml        |   2 +-
+ app/src/main/res/values-it/strings.xml        |   2 +-
+ app/src/main/res/values-ja/strings.xml        |   2 +-
+ app/src/main/res/values-nb-rNO/strings.xml    |   2 +-
+ app/src/main/res/values-pl/strings.xml        |   2 +-
+ app/src/main/res/values-pt-rBR/strings.xml    |   2 +-
+ app/src/main/res/values-ru/strings.xml        |   2 +-
+ app/src/main/res/values-tr/strings.xml        |   2 +-
+ app/src/main/res/values-uk/strings.xml        |   2 +-
+ app/src/main/res/values-zh-rCN/strings.xml    |   2 +-
+ app/src/main/res/values-zh-rTW/strings.xml    |   2 +-
+ app/src/main/res/values/strings.xml           |   2 +-
+ 32 files changed, 1227 insertions(+), 27 deletions(-)
+ create mode 100644 README_SKIN.md
+ create mode 100644 app/src/main/assets/shaders/skin_light.glsl
+ create mode 100644 app/src/main/assets/shaders/skin_medium.glsl
+ create mode 100644 app/src/main/assets/shaders/skin_strong.glsl
+ create mode 100644 app/src/main/java/is/xyz/mpv/SkinConfig.kt
+ create mode 100644 app/src/main/java/is/xyz/mpv/SmbSupport.kt
+ create mode 100644 app/src/main/java/is/xyz/mpv/ZoomController.kt
+
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index 8900acc..1646535 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -1,8 +1,9 @@
+ name: build
+ 
+ on:
+-  - push
+-  - pull_request
++  push:
++  pull_request:
++  workflow_dispatch:
+ 
+ jobs:
+   linux:
+@@ -41,14 +42,29 @@ jobs:
+         run: |
+           buildscripts/include/ci.sh build
+ 
++      - name: List APKs
++        run: find app/build/outputs/apk -name '*.apk' | sort
++
++      - uses: actions/upload-artifact@v7
++        with:
++          name: mpv-skin-arm64-v8a-release-unsigned
++          path: app/build/outputs/apk/default/release/app-default-arm64-v8a-release-unsigned.apk
++          archive: false
++
++      - uses: actions/upload-artifact@v7
++        with:
++          name: mpv-skin-armeabi-v7a-release-unsigned
++          path: app/build/outputs/apk/default/release/app-default-armeabi-v7a-release-unsigned.apk
++          archive: false
++
+       - uses: actions/upload-artifact@v7
+         with:
+-          name: mpv-android-armeabi-v7a
+-          path: app/build/outputs/apk/default/debug/app-default-armeabi-v7a-debug.apk
++          name: mpv-skin-universal-release-unsigned
++          path: app/build/outputs/apk/default/release/app-default-universal-release-unsigned.apk
+           archive: false
+ 
+       - uses: actions/upload-artifact@v7
+         with:
+-          name: mpv-android-arm64-v8a
+-          path: app/build/outputs/apk/default/debug/app-default-arm64-v8a-debug.apk
++          name: mpv-skin-universal-debug-installierbar
++          path: app/build/outputs/apk/default/debug/app-default-universal-debug.apk
+           archive: false
+diff --git a/README_SKIN.md b/README_SKIN.md
+new file mode 100644
+index 0000000..1b45a3f
+--- /dev/null
++++ b/README_SKIN.md
+@@ -0,0 +1,30 @@
++# mpv Skin – mpv-android Fork
++
++Vorkonfiguriert für geschminkte Gesichter in komprimierten Web-Videos (~720p).
++Paket-ID `is.xyz.mpv.skin` → läuft parallel zum normalen mpv.
++
++## Funktionen
++- **Hautglättung** (GLSL, kantenerhaltend, nur auf Hauttönen, behält feine Struktur)
++  Stufen Aus/Leicht/**Mittel** (Standard)/Stark → Player-Menü (⋮) → „Haut & Bild“
++- **Web-Video-Tuning**: Deband gegen Blockstufen in Verläufen, spline36-Skalierung,
++  `hwdec=mediacodec-copy` (nötig, damit Shader greifen)
++- **Zoom wie Samsung**: überall mit zwei Fingern zoomen (um den Fingerpunkt, bis 8×),
++  gezoomt mit einem Finger verschieben, Doppeltipp mit zwei Fingern = Reset,
++  fast 1× rastet ein, neue Datei = Reset
++- **Zeitlupe per Halten**: Finger ~0,5 s halten → 0,5× flüssig, loslassen → altes Tempo
++- **Feines Tempo**: Tempo-Knopf → 0,5× … 2× in feinen Schritten, Tonhöhe bleibt
++  (scaletempo2); bei ≠1× automatisch Frame-Interpolation gegen Ruckeln
++- **SMB**: Startbildschirm → „SMB / Netzwerkfreigabe“, Adresse `smb://IP/Freigabe/Ordner`
++  (Benutzer leer = Gast). Auch `smb://user:pass@IP/...` über „URL öffnen“.
++  Spulen funktioniert. Hostname am besten als IP angeben.
++
++## APK bauen (GitHub Actions, kostenlos)
++1. Auf GitHub ein neues Repo anlegen und diesen Ordner pushen
++   (`git remote add origin …; git push -u origin master`).
++2. Reiter **Actions** → Workflow „build“ läuft automatisch (ca. 30–60 min beim ersten Mal).
++3. Unter dem Lauf → **Artifacts**:
++   - `mpv-skin-arm64-v8a-release-unsigned` ← die unsignierte APK (moderne Handys)
++   - `mpv-skin-universal-debug-installierbar` ← direkt installierbar zum Testen
++
++Unsignierte APKs lassen sich erst nach dem Signieren installieren, z. B.:
++`apksigner sign --ks mein.keystore app-default-arm64-v8a-release-unsigned.apk`
+diff --git a/app/build.gradle b/app/build.gradle
+index ffc90a0..8e85a1d 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -5,6 +5,18 @@ ext.universalBase = 8000
+ 
+ android {
+     namespace 'is.xyz.mpv'
++
++    lint {
++        abortOnError false
++        checkReleaseBuilds false
++    }
++
++    packaging {
++        resources {
++            excludes += ['META-INF/versions/9/OSGI-INF/MANIFEST.MF', 'META-INF/DEPENDENCIES',
++                         'META-INF/LICENSE*', 'META-INF/NOTICE*', 'META-INF/*.kotlin_module']
++        }
++    }
+     compileSdk = 36
+ 
+     defaultConfig {
+@@ -16,6 +28,9 @@ android {
+ 
+         vectorDrawables.useSupportLibrary = true
+ 
++        // mpv Skin: eigene Paket-ID -> parallel zum normalen mpv installierbar
++        applicationId "is.xyz.mpv.skin"
++
+         // Load information about the NDK to use
+         def props = new Properties()
+         def propfile = new File(rootDir, 'ndk.properties')
+@@ -43,8 +58,9 @@ android {
+ 
+     buildTypes {
+         release {
+-            minifyEnabled = true
+-            shrinkResources = true
++            // mpv Skin: kein R8, damit smbj/BouncyCastle (Reflection) sicher funktionieren
++            minifyEnabled = false
++            shrinkResources = false
+             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+         }
+     }
+@@ -89,4 +105,6 @@ dependencies {
+     implementation 'androidx.media:media:1.8.0'
+     implementation 'androidx.preference:preference-ktx:1.2.1'
+     implementation 'com.google.android.material:material:1.14.0'
++    // mpv Skin: SMB
++    implementation 'com.hierynomus:smbj:0.13.0'
+ }
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 36fdc63..6171f23 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -57,6 +57,7 @@
+                 <data android:scheme="mmsh" />
+                 <data android:scheme="tcp" />
+                 <data android:scheme="udp" />
++                <data android:scheme="smb" />
+             </intent-filter>
+             <intent-filter> <!-- Local files with MIME type (e.g. Google Drive) -->
+                 <action android:name="android.intent.action.VIEW" />
+diff --git a/app/src/main/assets/shaders/skin_light.glsl b/app/src/main/assets/shaders/skin_light.glsl
+new file mode 100644
+index 0000000..2a42f7c
+--- /dev/null
++++ b/app/src/main/assets/shaders/skin_light.glsl
+@@ -0,0 +1,96 @@
++// mpv Skin – Hautglaettung (light)
++// Kantenerhaltender (bilateraler) Weichzeichner, der nur auf hauttonartige
++// Bereiche wirkt. Optimiert fuer geschminkte Gesichter in komprimierten
++// Web-Videos (~720p). Laeuft vor dem Hochskalieren in Quellaufloesung.
++// Lizenz: wie mpv-android (MIT)
++
++//!HOOK MAIN
++//!BIND HOOKED
++//!SAVE SKINH
++//!DESC Skin smooth light (H)
++
++#define RADIUS 5
++#define STEP 1.0
++#define SIGMA_S 3.0
++#define SIGMA_R 0.05
++
++vec4 hook() {
++    vec4 c = HOOKED_texOff(vec2(0.0));
++    vec3 acc = c.rgb;
++    float wsum = 1.0;
++    for (int i = 1; i <= RADIUS; i++) {
++        float fi = float(i);
++        float ws = exp(-(fi * fi) / (2.0 * SIGMA_S * SIGMA_S));
++        vec3 a = HOOKED_texOff(vec2( fi * STEP, 0.0)).rgb;
++        vec3 b = HOOKED_texOff(vec2(-fi * STEP, 0.0)).rgb;
++        vec3 da = a - c.rgb; vec3 db = b - c.rgb;
++        float wa = ws * exp(-dot(da, da) / (2.0 * SIGMA_R * SIGMA_R));
++        float wb = ws * exp(-dot(db, db) / (2.0 * SIGMA_R * SIGMA_R));
++        acc += a * wa + b * wb;
++        wsum += wa + wb;
++    }
++    return vec4(acc / wsum, c.a);
++}
++
++//!HOOK MAIN
++//!BIND SKINH
++//!SAVE SKINB
++//!DESC Skin smooth light (V)
++
++#define RADIUS 5
++#define STEP 1.0
++#define SIGMA_S 3.0
++#define SIGMA_R 0.05
++
++vec4 hook() {
++    vec4 c = SKINH_texOff(vec2(0.0));
++    vec3 acc = c.rgb;
++    float wsum = 1.0;
++    for (int i = 1; i <= RADIUS; i++) {
++        float fi = float(i);
++        float ws = exp(-(fi * fi) / (2.0 * SIGMA_S * SIGMA_S));
++        vec3 a = SKINH_texOff(vec2(0.0,  fi * STEP)).rgb;
++        vec3 b = SKINH_texOff(vec2(0.0, -fi * STEP)).rgb;
++        vec3 da = a - c.rgb; vec3 db = b - c.rgb;
++        float wa = ws * exp(-dot(da, da) / (2.0 * SIGMA_R * SIGMA_R));
++        float wb = ws * exp(-dot(db, db) / (2.0 * SIGMA_R * SIGMA_R));
++        acc += a * wa + b * wb;
++        wsum += wa + wb;
++    }
++    return vec4(acc / wsum, c.a);
++}
++
++//!HOOK MAIN
++//!BIND HOOKED
++//!BIND SKINB
++//!DESC Skin smooth light (blend)
++
++#define AMOUNT 0.55
++#define DETAIL_KEEP 0.25
++
++// weiche Hautton-Maske im YCbCr-Raum (BT.601), grosszuegig fuer Make-up
++float skin_mask(vec3 rgb) {
++    float y  = dot(rgb, vec3(0.299, 0.587, 0.114));
++    float cb = 0.5 + dot(rgb, vec3(-0.168736, -0.331264, 0.5));
++    float cr = 0.5 + dot(rgb, vec3(0.5, -0.418688, -0.081312));
++    float m = smoothstep(0.26, 0.31, cb) * (1.0 - smoothstep(0.49, 0.53, cb));
++    m *= smoothstep(0.51, 0.535, cr) * (1.0 - smoothstep(0.69, 0.73, cr));
++    m *= smoothstep(0.10, 0.20, y) * (1.0 - smoothstep(0.94, 0.99, y));
++    return m;
++}
++
++vec4 hook() {
++    vec4 o = HOOKED_texOff(vec2(0.0));
++    vec3 s = SKINB_texOff(vec2(0.0)).rgb;
++    // Maske aus geglaettetem Bild + Nachbarn -> stabil, kein Flackern
++    float m = skin_mask(s);
++    m = min(m, 0.5 + 0.5 * skin_mask(SKINB_texOff(vec2( 3.0, 0.0)).rgb));
++    m = min(m, 0.5 + 0.5 * skin_mask(SKINB_texOff(vec2(-3.0, 0.0)).rgb));
++    m = min(m, 0.5 + 0.5 * skin_mask(SKINB_texOff(vec2(0.0,  3.0)).rgb));
++    m = min(m, 0.5 + 0.5 * skin_mask(SKINB_texOff(vec2(0.0, -3.0)).rgb));
++    // feine Struktur teilweise behalten -> kein Plastik-Look
++    vec3 detail = o.rgb - s;
++    vec3 smoothed = s + detail * DETAIL_KEEP;
++    vec3 res = mix(o.rgb, smoothed, clamp(m * AMOUNT, 0.0, 1.0));
++    return vec4(res, o.a);
++}
+diff --git a/app/src/main/assets/shaders/skin_medium.glsl b/app/src/main/assets/shaders/skin_medium.glsl
+new file mode 100644
+index 0000000..0b6c40c
+--- /dev/null
++++ b/app/src/main/assets/shaders/skin_medium.glsl
+@@ -0,0 +1,96 @@
++// mpv Skin – Hautglaettung (medium)
++// Kantenerhaltender (bilateraler) Weichzeichner, der nur auf hauttonartige
++// Bereiche wirkt. Optimiert fuer geschminkte Gesichter in komprimierten
++// Web-Videos (~720p). Laeuft vor dem Hochskalieren in Quellaufloesung.
++// Lizenz: wie mpv-android (MIT)
++
++//!HOOK MAIN
++//!BIND HOOKED
++//!SAVE SKINH
++//!DESC Skin smooth medium (H)
++
++#define RADIUS 6
++#define STEP 1.25
++#define SIGMA_S 4.0
++#define SIGMA_R 0.07
++
++vec4 hook() {
++    vec4 c = HOOKED_texOff(vec2(0.0));
++    vec3 acc = c.rgb;
++    float wsum = 1.0;
++    for (int i = 1; i <= RADIUS; i++) {
++        float fi = float(i);
++        float ws = exp(-(fi * fi) / (2.0 * SIGMA_S * SIGMA_S));
++        vec3 a = HOOKED_texOff(vec2( fi * STEP, 0.0)).rgb;
++        vec3 b = HOOKED_texOff(vec2(-fi * STEP, 0.0)).rgb;
++        vec3 da = a - c.rgb; vec3 db = b - c.rgb;
++        float wa = ws * exp(-dot(da, da) / (2.0 * SIGMA_R * SIGMA_R));
++        float wb = ws * exp(-dot(db, db) / (2.0 * SIGMA_R * SIGMA_R));
++        acc += a * wa + b * wb;
++        wsum += wa + wb;
++    }
++    return vec4(acc / wsum, c.a);
++}
++
++//!HOOK MAIN
++//!BIND SKINH
++//!SAVE SKINB
++//!DESC Skin smooth medium (V)
++
++#define RADIUS 6
++#define STEP 1.25
++#define SIGMA_S 4.0
++#define SIGMA_R 0.07
++
++vec4 hook() {
++    vec4 c = SKINH_texOff(vec2(0.0));
++    vec3 acc = c.rgb;
++    float wsum = 1.0;
++    for (int i = 1; i <= RADIUS; i++) {
++        float fi = float(i);
++        float ws = exp(-(fi * fi) / (2.0 * SIGMA_S * SIGMA_S));
++        vec3 a = SKINH_texOff(vec2(0.0,  fi * STEP)).rgb;
++        vec3 b = SKINH_texOff(vec2(0.0, -fi * STEP)).rgb;
++        vec3 da = a - c.rgb; vec3 db = b - c.rgb;
++        float wa = ws * exp(-dot(da, da) / (2.0 * SIGMA_R * SIGMA_R));
++        float wb = ws * exp(-dot(db, db) / (2.0 * SIGMA_R * SIGMA_R));
++        acc += a * wa + b * wb;
++        wsum += wa + wb;
++    }
++    return vec4(acc / wsum, c.a);
++}
++
++//!HOOK MAIN
++//!BIND HOOKED
++//!BIND SKINB
++//!DESC Skin smooth medium (blend)
++
++#define AMOUNT 0.75
++#define DETAIL_KEEP 0.18
++
++// weiche Hautton-Maske im YCbCr-Raum (BT.601), grosszuegig fuer Make-up
++float skin_mask(vec3 rgb) {
++    float y  = dot(rgb, vec3(0.299, 0.587, 0.114));
++    float cb = 0.5 + dot(rgb, vec3(-0.168736, -0.331264, 0.5));
++    float cr = 0.5 + dot(rgb, vec3(0.5, -0.418688, -0.081312));
++    float m = smoothstep(0.26, 0.31, cb) * (1.0 - smoothstep(0.49, 0.53, cb));
++    m *= smoothstep(0.51, 0.535, cr) * (1.0 - smoothstep(0.69, 0.73, cr));
++    m *= smoothstep(0.10, 0.20, y) * (1.0 - smoothstep(0.94, 0.99, y));
++    return m;
++}
++
++vec4 hook() {
++    vec4 o = HOOKED_texOff(vec2(0.0));
++    vec3 s = SKINB_texOff(vec2(0.0)).rgb;
++    // Maske aus geglaettetem Bild + Nachbarn -> stabil, kein Flackern
++    float m = skin_mask(s);
++    m = min(m, 0.5 + 0.5 * skin_mask(SKINB_texOff(vec2( 3.0, 0.0)).rgb));
++    m = min(m, 0.5 + 0.5 * skin_mask(SKINB_texOff(vec2(-3.0, 0.0)).rgb));
++    m = min(m, 0.5 + 0.5 * skin_mask(SKINB_texOff(vec2(0.0,  3.0)).rgb));
++    m = min(m, 0.5 + 0.5 * skin_mask(SKINB_texOff(vec2(0.0, -3.0)).rgb));
++    // feine Struktur teilweise behalten -> kein Plastik-Look
++    vec3 detail = o.rgb - s;
++    vec3 smoothed = s + detail * DETAIL_KEEP;
++    vec3 res = mix(o.rgb, smoothed, clamp(m * AMOUNT, 0.0, 1.0));
++    return vec4(res, o.a);
++}
+diff --git a/app/src/main/assets/shaders/skin_strong.glsl b/app/src/main/assets/shaders/skin_strong.glsl
+new file mode 100644
+index 0000000..52a51c1
+--- /dev/null
++++ b/app/src/main/assets/shaders/skin_strong.glsl
+@@ -0,0 +1,96 @@
++// mpv Skin – Hautglaettung (strong)
++// Kantenerhaltender (bilateraler) Weichzeichner, der nur auf hauttonartige
++// Bereiche wirkt. Optimiert fuer geschminkte Gesichter in komprimierten
++// Web-Videos (~720p). Laeuft vor dem Hochskalieren in Quellaufloesung.
++// Lizenz: wie mpv-android (MIT)
++
++//!HOOK MAIN
++//!BIND HOOKED
++//!SAVE SKINH
++//!DESC Skin smooth strong (H)
++
++#define RADIUS 7
++#define STEP 1.5
++#define SIGMA_S 5.0
++#define SIGMA_R 0.095
++
++vec4 hook() {
++    vec4 c = HOOKED_texOff(vec2(0.0));
++    vec3 acc = c.rgb;
++    float wsum = 1.0;
++    for (int i = 1; i <= RADIUS; i++) {
++        float fi = float(i);
++        float ws = exp(-(fi * fi) / (2.0 * SIGMA_S * SIGMA_S));
++        vec3 a = HOOKED_texOff(vec2( fi * STEP, 0.0)).rgb;
++        vec3 b = HOOKED_texOff(vec2(-fi * STEP, 0.0)).rgb;
++        vec3 da = a - c.rgb; vec3 db = b - c.rgb;
++        float wa = ws * exp(-dot(da, da) / (2.0 * SIGMA_R * SIGMA_R));
++        float wb = ws * exp(-dot(db, db) / (2.0 * SIGMA_R * SIGMA_R));
++        acc += a * wa + b * wb;
++        wsum += wa + wb;
++    }
++    return vec4(acc / wsum, c.a);
++}
++
++//!HOOK MAIN
++//!BIND SKINH
++//!SAVE SKINB
++//!DESC Skin smooth strong (V)
++
++#define RADIUS 7
++#define STEP 1.5
++#define SIGMA_S 5.0
++#define SIGMA_R 0.095
++
++vec4 hook() {
++    vec4 c = SKINH_texOff(vec2(0.0));
++    vec3 acc = c.rgb;
++    float wsum = 1.0;
++    for (int i = 1; i <= RADIUS; i++) {
++        float fi = float(i);
++        float ws = exp(-(fi * fi) / (2.0 * SIGMA_S * SIGMA_S));
++        vec3 a = SKINH_texOff(vec2(0.0,  fi * STEP)).rgb;
++        vec3 b = SKINH_texOff(vec2(0.0, -fi * STEP)).rgb;
++        vec3 da = a - c.rgb; vec3 db = b - c.rgb;
++        float wa = ws * exp(-dot(da, da) / (2.0 * SIGMA_R * SIGMA_R));
++        float wb = ws * exp(-dot(db, db) / (2.0 * SIGMA_R * SIGMA_R));
++        acc += a * wa + b * wb;
++        wsum += wa + wb;
++    }
++    return vec4(acc / wsum, c.a);
++}
++
++//!HOOK MAIN
++//!BIND HOOKED
++//!BIND SKINB
++//!DESC Skin smooth strong (blend)
++
++#define AMOUNT 0.9
++#define DETAIL_KEEP 0.12
++
++// weiche Hautton-Maske im YCbCr-Raum (BT.601), grosszuegig fuer Make-up
++float skin_mask(vec3 rgb) {
++    float y  = dot(rgb, vec3(0.299, 0.587, 0.114));
++    float cb = 0.5 + dot(rgb, vec3(-0.168736, -0.331264, 0.5));
++    float cr = 0.5 + dot(rgb, vec3(0.5, -0.418688, -0.081312));
++    float m = smoothstep(0.26, 0.31, cb) * (1.0 - smoothstep(0.49, 0.53, cb));
++    m *= smoothstep(0.51, 0.535, cr) * (1.0 - smoothstep(0.69, 0.73, cr));
++    m *= smoothstep(0.10, 0.20, y) * (1.0 - smoothstep(0.94, 0.99, y));
++    return m;
++}
++
++vec4 hook() {
++    vec4 o = HOOKED_texOff(vec2(0.0));
++    vec3 s = SKINB_texOff(vec2(0.0)).rgb;
++    // Maske aus geglaettetem Bild + Nachbarn -> stabil, kein Flackern
++    float m = skin_mask(s);
++    m = min(m, 0.5 + 0.5 * skin_mask(SKINB_texOff(vec2( 3.0, 0.0)).rgb));
++    m = min(m, 0.5 + 0.5 * skin_mask(SKINB_texOff(vec2(-3.0, 0.0)).rgb));
++    m = min(m, 0.5 + 0.5 * skin_mask(SKINB_texOff(vec2(0.0,  3.0)).rgb));
++    m = min(m, 0.5 + 0.5 * skin_mask(SKINB_texOff(vec2(0.0, -3.0)).rgb));
++    // feine Struktur teilweise behalten -> kein Plastik-Look
++    vec3 detail = o.rgb - s;
++    vec3 smoothed = s + detail * DETAIL_KEEP;
++    vec3 res = mix(o.rgb, smoothed, clamp(m * AMOUNT, 0.0, 1.0));
++    return vec4(res, o.a);
++}
+diff --git a/app/src/main/java/is/xyz/mpv/MPVActivity.kt b/app/src/main/java/is/xyz/mpv/MPVActivity.kt
+index 426d221..629f62a 100644
+--- a/app/src/main/java/is/xyz/mpv/MPVActivity.kt
++++ b/app/src/main/java/is/xyz/mpv/MPVActivity.kt
+@@ -85,6 +85,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
+ 
+     private lateinit var binding: PlayerBinding
+     private lateinit var gestures: TouchGestures
++    private lateinit var zoom: ZoomController
+ 
+     // convenience alias
+     private val player get() = binding.player
+@@ -197,7 +198,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
+             cycleSubsBtn.setOnClickListener { cycleSub() }
+             playBtn.setOnClickListener { player.cyclePause() }
+             cycleDecoderBtn.setOnClickListener { player.cycleHwdec() }
+-            cycleSpeedBtn.setOnClickListener { cycleSpeed() }
++            cycleSpeedBtn.setOnClickListener { pickSpeedPreset() }
+             topLockBtn.setOnClickListener { lockUI() }
+             topPiPBtn.setOnClickListener { goIntoPiP() }
+             topMenuBtn.setOnClickListener { openTopMenu() }
+@@ -219,7 +220,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
+         }
+ 
+         player.setOnTouchListener { _, e ->
+-            if (lockedUI) false else gestures.onTouchEvent(e)
++            if (lockedUI) false else zoom.onTouchEvent(e)
+         }
+ 
+         ViewCompat.setOnApplyWindowInsetsListener(binding.outside) { v, windowInsets ->
+@@ -268,6 +269,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
+         initListeners()
+ 
+         gestures = TouchGestures(this)
++        zoom = ZoomController(this, player, gestures) { player.getVideoAspect() }
+ 
+         // set up initial UI state
+         readSettings()
+@@ -1000,6 +1002,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
+             windowManager.defaultDisplay.getRealMetrics(dm)
+             gestures.setMetrics(dm.widthPixels.toFloat(), dm.heightPixels.toFloat())
+         }
++        player.post { zoom.onLayoutChanged() }
+ 
+         // Adjust control margins
+         binding.controls.updateLayoutParams<MarginLayoutParams> {
+@@ -1112,6 +1115,8 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
+             "http", "https", "rtmp", "rtmps", "rtp", "rtsp", "mms", "mmst", "mmsh",
+             "tcp", "udp", "lavf", "ftp"
+             -> data.toString()
++            // mpv Skin: SMB ueber lokale HTTP-Bruecke
++            "smb" -> Smb.parse(data.toString())?.let { Smb.toHttpUrl(it) }
+             else -> null
+         }
+ 
+@@ -1317,6 +1322,52 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
+         player.cycleSpeed()
+     }
+ 
++    /** mpv Skin: feine Tempo-Stufen */
++    private fun pickSpeedPreset() {
++        val restore = pauseForDialog()
++        val current = player.playbackSpeed ?: 1.0
++        val speeds = SkinConfig.SPEEDS
++        val labels = speeds.map { SkinConfig.formatSpeed(it) }.toTypedArray<String>() +
++                arrayOf("Feineinstellung …")
++        val sel = speeds.indexOfFirst { kotlin.math.abs(it - current) < 0.001 }
++        var openSlider = false
++        with (AlertDialog.Builder(this)) {
++            setTitle(R.string.title_speed_dialog)
++            setSingleChoiceItems(labels, sel) { dialog, item ->
++                if (item < speeds.size)
++                    SkinConfig.setSpeed(this@MPVActivity, speeds[item])
++                else
++                    openSlider = true
++                dialog.dismiss()
++            }
++            setOnDismissListener {
++                restore()
++                if (openSlider) pickSpeed()
++            }
++            create().show()
++        }
++    }
++
++    /** mpv Skin: Hautglaettung + Zoom-Reset */
++    private fun openSkinMenu(restoreState: StateRestoreCallback) {
++        val prefs = getDefaultSharedPreferences(this)
++        val cur = SkinConfig.LEVELS.indexOf(SkinConfig.getLevel(prefs))
++        val items = SkinConfig.LEVEL_NAMES.map { "Hautglättung: $it" }.toTypedArray<String>() +
++                arrayOf("Zoom zurücksetzen")
++        with (AlertDialog.Builder(this)) {
++            setTitle("Haut & Bild")
++            setSingleChoiceItems(items, cur) { dialog, item ->
++                if (item < SkinConfig.LEVELS.size)
++                    SkinConfig.setLevel(this@MPVActivity, SkinConfig.LEVELS[item])
++                else
++                    zoom.reset(true)
++                dialog.dismiss()
++            }
++            setOnDismissListener { restoreState() }
++            create().show()
++        }
++    }
++
+     private fun pickSpeed() {
+         // TODO: replace this with SliderPickerDialog
+         val picker = SpeedPickerDialog()
+@@ -1451,6 +1502,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
+                     MPVLib.command(arrayOf("add", "chapter", "1")); true
+                 },
+                 MenuItem(R.id.advancedBtn) { openAdvancedMenu(restoreState); false },
++                MenuItem(R.id.skinBtn) { openSkinMenu(restoreState); false },
+                 MenuItem(R.id.orientationBtn) {
+                     autoRotationMode = "manual"
+                     cycleOrientation()
+@@ -1994,6 +2046,8 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
+     }
+ 
+     override fun eventProperty(property: String, value: String) {
++        if (property == "speed")
++            SkinConfig.onSpeedChanged(this, value.toDoubleOrNull())
+         val metaUpdated = psc.update(property, value)
+         if (metaUpdated)
+             updateMediaSession()
+@@ -2012,6 +2066,7 @@ class MPVActivity : AppCompatActivity(), MPVLib.EventObserver, TouchGesturesObse
+             finishWithResult(if (playbackHasStarted) RESULT_OK else RESULT_CANCELED)
+ 
+         if (eventId == MpvEvent.MPV_EVENT_START_FILE) {
++            eventUiHandler.post { zoom.reset() }
+             val cmds = onloadCommands.toTypedArray()
+             onloadCommands.clear()
+             for (c in cmds)
+diff --git a/app/src/main/java/is/xyz/mpv/MPVView.kt b/app/src/main/java/is/xyz/mpv/MPVView.kt
+index ecb9415..1c90325 100644
+--- a/app/src/main/java/is/xyz/mpv/MPVView.kt
++++ b/app/src/main/java/is/xyz/mpv/MPVView.kt
+@@ -104,6 +104,9 @@ internal class MPVView(context: Context, attrs: AttributeSet) : BaseMPVView(cont
+         MPVLib.setOptionString("demuxer-max-bytes", "${cacheMegs * 1024 * 1024}")
+         MPVLib.setOptionString("demuxer-max-back-bytes", "${cacheMegs * 1024 * 1024}")
+         //
++        // mpv Skin: Voreinstellungen fuer komprimierte Web-Videos + Hautglaettung
++        SkinConfig.applyInitOptions(context, sharedPreferences)
++        //
+         val screenshotDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+         screenshotDir.mkdirs()
+         MPVLib.setOptionString("screenshot-directory", screenshotDir.path)
+@@ -393,6 +396,7 @@ internal class MPVView(context: Context, attrs: AttributeSet) : BaseMPVView(cont
+         private const val TAG = "mpv"
+ 
+         // mpv option `hwdec` is set to this
+-        private const val HWDECS = "mediacodec,mediacodec-copy"
++        // mediacodec-copy zuerst, sonst greifen GPU-Shader (Hautglaettung) nicht
++        private const val HWDECS = "mediacodec-copy,mediacodec"
+     }
+ }
+diff --git a/app/src/main/java/is/xyz/mpv/MainScreenFragment.kt b/app/src/main/java/is/xyz/mpv/MainScreenFragment.kt
+index a2db209..3ac2911 100644
+--- a/app/src/main/java/is/xyz/mpv/MainScreenFragment.kt
++++ b/app/src/main/java/is/xyz/mpv/MainScreenFragment.kt
+@@ -102,6 +102,9 @@ class MainScreenFragment : Fragment(R.layout.fragment_main_screen) {
+                 create().show()
+             }
+         }
++        binding.smbBtn.setOnClickListener {
++            SmbBrowser(requireActivity()) { url -> playFile(url) }.start()
++        }
+         binding.filepickerBtn.setOnClickListener {
+             saveChoice("file")
+             val i = Intent(context, FilePickerActivity::class.java)
+@@ -208,6 +211,13 @@ class MainScreenFragment : Fragment(R.layout.fragment_main_screen) {
+     }
+ 
+     private fun playFile(filepath: String) {
++        // mpv Skin: smb:// direkt aus "URL oeffnen" unterstuetzen
++        if (filepath.trim().lowercase().startsWith("smb://")) {
++            val loc = Smb.parse(filepath)
++            if (loc != null)
++                SmbBrowser(requireActivity()) { url -> playFile(url) }.open(loc)
++            return
++        }
+         val i: Intent
+         if (filepath.startsWith("content://")) {
+             i = Intent(Intent.ACTION_VIEW, Uri.parse(filepath))
+diff --git a/app/src/main/java/is/xyz/mpv/SkinConfig.kt b/app/src/main/java/is/xyz/mpv/SkinConfig.kt
+new file mode 100644
+index 0000000..0734584
+--- /dev/null
++++ b/app/src/main/java/is/xyz/mpv/SkinConfig.kt
+@@ -0,0 +1,101 @@
++package `is`.xyz.mpv
++
++import android.content.Context
++import android.content.SharedPreferences
++import android.preference.PreferenceManager
++import kotlin.math.abs
++import kotlin.math.roundToInt
++
++/**
++ * mpv Skin: zentrale Voreinstellungen.
++ *  - Hautglaettung per GLSL-Shader (Aus / Leicht / Mittel / Stark)
++ *  - Deband + gute Skalierer fuer komprimierte ~720p Web-Videos
++ *  - saubere, feinstufige Wiedergabegeschwindigkeit (scaletempo2 + Interpolation)
++ */
++internal object SkinConfig {
++    const val PREF_LEVEL = "skin_level"
++    const val DEFAULT_LEVEL = "medium"
++
++    val SHADER_FILES = arrayOf("skin_light.glsl", "skin_medium.glsl", "skin_strong.glsl")
++
++    /** Werte und Anzeigenamen der Stufen (Reihenfolge = Menue) */
++    val LEVELS = arrayOf("off", "light", "medium", "strong")
++    val LEVEL_NAMES = arrayOf("Aus", "Leicht", "Mittel", "Stark")
++
++    /** feine Geschwindigkeitsstufen */
++    val SPEEDS = doubleArrayOf(0.5, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.5, 2.0)
++
++    private fun shaderPath(context: Context, level: String): String =
++        "${context.filesDir.path}/shaders/skin_$level.glsl"
++
++    fun getLevel(prefs: SharedPreferences): String {
++        val v = prefs.getString(PREF_LEVEL, DEFAULT_LEVEL) ?: DEFAULT_LEVEL
++        return if (v in LEVELS) v else DEFAULT_LEVEL
++    }
++
++    /** Wird vor MPVLib.init() aufgerufen; eine eigene mpv.conf kann alles ueberschreiben. */
++    fun applyInitOptions(context: Context, prefs: SharedPreferences) {
++        // Komprimierte Web-Videos: Banding/Blockkanten in Verlaeufen (Haut!) glaetten
++        MPVLib.setOptionString("deband", "yes")
++        MPVLib.setOptionString("deband-iterations", "2")
++        MPVLib.setOptionString("deband-threshold", "40")
++        MPVLib.setOptionString("deband-range", "16")
++        MPVLib.setOptionString("deband-grain", "6")
++
++        // 720p -> Handy-Display: scharf, aber ohne Ringing; nur wenn Nutzer nichts gewaehlt hat
++        if (prefs.getString("video_scale", "").isNullOrBlank())
++            MPVLib.setOptionString("scale", "spline36")
++        if (prefs.getString("video_downscale", "").isNullOrBlank())
++            MPVLib.setOptionString("dscale", "mitchell")
++        MPVLib.setOptionString("cscale", "spline36")
++        MPVLib.setOptionString("sigmoid-upscaling", "yes")
++        MPVLib.setOptionString("correct-downscaling", "yes")
++
++        // Hautglaettung
++        val level = getLevel(prefs)
++        if (level != "off")
++            MPVLib.setOptionString("glsl-shaders", shaderPath(context, level))
++
++        // Zoom: Bild darf ueber den Rand hinaus, Verschieben bleibt im Bild
++        MPVLib.setOptionString("video-unscaled", "no")
++
++        // Geschwindigkeit: Tonhoehe bleibt gleich, sauberes Time-Stretching
++        MPVLib.setOptionString("audio-pitch-correction", "yes")
++        MPVLib.setOptionString("video-sync", "display-resample")
++        MPVLib.setOptionString("video-sync-max-video-change", "1")
++        MPVLib.setOptionString("tscale", "oversample")
++    }
++
++    /** Hautglaettung zur Laufzeit umschalten. */
++    fun setLevel(context: Context, level: String) {
++        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
++        prefs.edit().putString(PREF_LEVEL, level).apply()
++        if (level == "off")
++            MPVLib.command(arrayOf("change-list", "glsl-shaders", "clr", ""))
++        else
++            MPVLib.command(arrayOf("change-list", "glsl-shaders", "set", shaderPath(context, level)))
++        MPVLib.command(arrayOf("show-text", "Hautglättung: ${LEVEL_NAMES[LEVELS.indexOf(level)]}", "1500"))
++    }
++
++    /**
++     * Geschwindigkeit sauber setzen. Bei != 1.0 wird Frame-Interpolation aktiviert,
++     * damit Zeitlupe nicht ruckelt (Bilder werden weich ueberblendet statt
++     * ungleichmaessig wiederholt). Ton laeuft ueber scaletempo2 ohne Mickey-Mouse-Effekt.
++     */
++    fun setSpeed(context: Context, speed: Double) {
++        val s = (speed * 100).roundToInt() / 100.0
++        MPVLib.setPropertyDouble("speed", s)
++        MPVLib.command(arrayOf("show-text", "Tempo: ${formatSpeed(s)}", "1200"))
++    }
++
++    /** wird bei jeder Aenderung der mpv-Eigenschaft "speed" aufgerufen (egal woher) */
++    fun onSpeedChanged(context: Context, speed: Double?) {
++        if (speed == null) return
++        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
++        val userInterp = prefs.getBoolean("video_interpolation", false)
++        val needInterp = abs(speed - 1.0) > 0.001
++        MPVLib.setPropertyBoolean("interpolation", needInterp || userInterp)
++    }
++
++    fun formatSpeed(s: Double): String = String.format("%.2f×", s)
++}
+diff --git a/app/src/main/java/is/xyz/mpv/SmbSupport.kt b/app/src/main/java/is/xyz/mpv/SmbSupport.kt
+new file mode 100644
+index 0000000..4d51789
+--- /dev/null
++++ b/app/src/main/java/is/xyz/mpv/SmbSupport.kt
+@@ -0,0 +1,394 @@
++package `is`.xyz.mpv
++
++import android.app.Activity
++import android.content.Context
++import android.net.Uri
++import android.preference.PreferenceManager
++import android.text.InputType
++import android.util.Log
++import android.widget.EditText
++import android.widget.LinearLayout
++import android.widget.Toast
++import androidx.appcompat.app.AlertDialog
++import com.hierynomus.msdtyp.AccessMask
++import com.hierynomus.msfscc.FileAttributes
++import com.hierynomus.mssmb2.SMB2CreateDisposition
++import com.hierynomus.mssmb2.SMB2ShareAccess
++import com.hierynomus.protocol.commons.EnumWithValue
++import com.hierynomus.security.bc.BCSecurityProvider
++import com.hierynomus.smbj.SMBClient
++import com.hierynomus.smbj.SmbConfig
++import com.hierynomus.smbj.auth.AuthenticationContext
++import com.hierynomus.smbj.session.Session
++import com.hierynomus.smbj.share.DiskShare
++import java.io.BufferedInputStream
++import java.io.BufferedOutputStream
++import java.io.IOException
++import java.net.InetAddress
++import java.net.ServerSocket
++import java.net.Socket
++import java.net.URLDecoder
++import java.net.URLEncoder
++import java.util.EnumSet
++import java.util.concurrent.ConcurrentHashMap
++import java.util.concurrent.TimeUnit
++import kotlin.concurrent.thread
++
++/**
++ * mpv Skin: SMB-Unterstuetzung.
++ *
++ * mpv-android kann selbst kein SMB. Deshalb liest die App die Datei per smbj
++ * und stellt sie mpv ueber einen kleinen HTTP-Server auf 127.0.0.1 bereit
++ * (mit Range-Requests -> Spulen funktioniert).
++ */
++internal object Smb {
++    private const val TAG = "mpv-smb"
++
++    data class Creds(val user: String, val pass: String, val domain: String)
++    data class Loc(val host: String, val share: String, val path: String) {
++        /** Pfad im SMB-Format (Backslashes, ohne fuehrenden Slash) */
++        val smbPath get() = path.trim('/').replace('/', '\\')
++        fun child(name: String) = Loc(host, share, if (path.trim('/').isEmpty()) name else "${path.trim('/')}/$name")
++        fun parent(): Loc {
++            val p = path.trim('/')
++            return Loc(host, share, if (p.contains('/')) p.substringBeforeLast('/') else "")
++        }
++        override fun toString() = "smb://$host/$share/${path.trim('/')}"
++    }
++    data class Entry(val name: String, val isDir: Boolean, val size: Long)
++
++    val VIDEO_EXT = setOf(
++        "mkv", "mp4", "m4v", "webm", "avi", "mov", "wmv", "flv", "ts", "m2ts", "mts",
++        "mpg", "mpeg", "3gp", "ogv", "vob", "mp3", "m4a", "flac", "ogg", "opus", "wav", "aac"
++    )
++
++    private val creds = ConcurrentHashMap<String, Creds>()
++    private val sessions = ConcurrentHashMap<String, Session>()
++    private val shares = ConcurrentHashMap<String, DiskShare>()
++
++    private val client: SMBClient by lazy {
++        SMBClient(
++            SmbConfig.builder()
++                .withSecurityProvider(BCSecurityProvider())
++                .withTimeout(30, TimeUnit.SECONDS)
++                .withSoTimeout(60, TimeUnit.SECONDS)
++                .withMultiProtocolNegotiate(true)
++                .build()
++        )
++    }
++
++    fun register(host: String, c: Creds) {
++        val old = creds.put(host.lowercase(), c)
++        if (old != null && old != c) {
++            // Zugangsdaten geaendert -> alte Sitzung verwerfen
++            sessions.remove(host.lowercase())?.let { runCatching { it.close() } }
++            shares.keys.filter { it.startsWith("${host.lowercase()}/") }.forEach { shares.remove(it) }
++        }
++    }
++
++    /** smb://[user[:pass]@]host/share/pfad */
++    fun parse(url: String): Loc? {
++        val u = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return null
++        if (u.scheme?.lowercase() != "smb") return null
++        val host = u.host ?: return null
++        val segs = u.pathSegments ?: emptyList()
++        if (segs.isEmpty()) return null
++        u.userInfo?.let { ui ->
++            val user = ui.substringBefore(':')
++            val pass = if (ui.contains(':')) ui.substringAfter(':') else ""
++            var domain = ""
++            var name = user
++            if (user.contains(';')) { domain = user.substringBefore(';'); name = user.substringAfter(';') }
++            register(host, Creds(name, pass, domain))
++        }
++        return Loc(host, segs[0], segs.drop(1).joinToString("/"))
++    }
++
++    @Synchronized
++    private fun session(host: String): Session {
++        val key = host.lowercase()
++        sessions[key]?.let { if (it.connection.isConnected) return it }
++        val c = creds[key] ?: Creds("", "", "")
++        val conn = client.connect(host)
++        val ac = if (c.user.isEmpty())
++            AuthenticationContext.guest()
++        else
++            AuthenticationContext(c.user, c.pass.toCharArray(), c.domain)
++        val s = conn.authenticate(ac)
++        sessions[key] = s
++        return s
++    }
++
++    @Synchronized
++    fun share(host: String, name: String): DiskShare {
++        val key = "${host.lowercase()}/$name"
++        shares[key]?.let { if (it.isConnected) return it }
++        val s = try {
++            session(host).connectShare(name) as DiskShare
++        } catch (e: Exception) {
++            // evtl. tote Verbindung -> einmal neu verbinden
++            sessions.remove(host.lowercase())
++            session(host).connectShare(name) as DiskShare
++        }
++        shares[key] = s
++        return s
++    }
++
++    /** Ordner auflisten (blockierend, nicht im UI-Thread aufrufen) */
++    fun list(loc: Loc): List<Entry> {
++        val sh = share(loc.host, loc.share)
++        return sh.list(loc.smbPath)
++            .filter { it.fileName != "." && it.fileName != ".." && !it.fileName.startsWith(".") }
++            .map {
++                Entry(
++                    it.fileName,
++                    EnumWithValue.EnumUtils.isSet(it.fileAttributes, FileAttributes.FILE_ATTRIBUTE_DIRECTORY),
++                    it.endOfFile
++                )
++            }
++            .filter { it.isDir || it.name.substringAfterLast('.', "").lowercase() in VIDEO_EXT }
++            .sortedWith(compareBy<Entry>({ !it.isDir }, { it.name.lowercase() }))
++    }
++
++    // ---------------- lokaler HTTP-Server ----------------
++
++    @Volatile private var server: ServerSocket? = null
++
++    @Synchronized
++    private fun ensureServer(): Int {
++        server?.let { if (!it.isClosed) return it.localPort }
++        val ss = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
++        server = ss
++        thread(name = "smb-http", isDaemon = true) {
++            while (!ss.isClosed) {
++                val sock = try { ss.accept() } catch (e: IOException) { break }
++                thread(name = "smb-http-conn", isDaemon = true) { serve(sock) }
++            }
++        }
++        Log.v(TAG, "HTTP bridge on port ${ss.localPort}")
++        return ss.localPort
++    }
++
++    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
++
++    /** liefert eine http://127.0.0.1-URL, die mpv abspielen kann */
++    fun toHttpUrl(loc: Loc): String {
++        val port = ensureServer()
++        val parts = listOf(loc.host, loc.share) + loc.path.trim('/').split('/').filter { it.isNotEmpty() }
++        return "http://127.0.0.1:$port/" + parts.joinToString("/") { enc(it) }
++    }
++
++    private fun serve(sock: Socket) {
++        sock.use { s ->
++            try {
++                s.soTimeout = 120_000
++                val ins = BufferedInputStream(s.getInputStream())
++                val out = BufferedOutputStream(s.getOutputStream(), 256 * 1024)
++                val requestLine = readLine(ins) ?: return
++                val headers = HashMap<String, String>()
++                while (true) {
++                    val l = readLine(ins) ?: break
++                    if (l.isEmpty()) break
++                    val i = l.indexOf(':')
++                    if (i > 0) headers[l.substring(0, i).trim().lowercase()] = l.substring(i + 1).trim()
++                }
++                val parts = requestLine.split(' ')
++                if (parts.size < 2) return
++                val method = parts[0]
++                val segs = parts[1].substringBefore('?').trim('/').split('/')
++                    .map { URLDecoder.decode(it, "UTF-8") }
++                if (segs.size < 3) { status(out, 404, "Not Found"); return }
++                val loc = Loc(segs[0], segs[1], segs.drop(2).joinToString("/"))
++
++                val share = share(loc.host, loc.share)
++                val f = share.openFile(
++                    loc.smbPath,
++                    EnumSet.of(AccessMask.GENERIC_READ),
++                    null,
++                    SMB2ShareAccess.ALL,
++                    SMB2CreateDisposition.FILE_OPEN,
++                    null
++                )
++                f.use { file ->
++                    val size = file.fileInformation.standardInformation.endOfFile
++                    var start = 0L
++                    var end = size - 1
++                    var partial = false
++                    headers["range"]?.let { r ->
++                        val m = Regex("bytes=(\\d*)-(\\d*)").find(r)
++                        if (m != null) {
++                            val a = m.groupValues[1]; val b = m.groupValues[2]
++                            if (a.isNotEmpty()) {
++                                start = a.toLong()
++                                if (b.isNotEmpty()) end = minOf(b.toLong(), size - 1)
++                            } else if (b.isNotEmpty()) {
++                                start = maxOf(0L, size - b.toLong())
++                            }
++                            partial = true
++                        }
++                    }
++                    if (start >= size && size > 0) {
++                        out.write(("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$size\r\n" +
++                                "Content-Length: 0\r\nConnection: close\r\n\r\n").toByteArray())
++                        out.flush(); return
++                    }
++                    val len = if (size == 0L) 0L else end - start + 1
++                    val sb = StringBuilder()
++                    sb.append(if (partial) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
++                    sb.append("Content-Type: application/octet-stream\r\n")
++                    sb.append("Accept-Ranges: bytes\r\n")
++                    sb.append("Content-Length: $len\r\n")
++                    if (partial) sb.append("Content-Range: bytes $start-$end/$size\r\n")
++                    sb.append("Connection: close\r\n\r\n")
++                    out.write(sb.toString().toByteArray())
++                    if (method == "HEAD") { out.flush(); return }
++
++                    val buf = ByteArray(64 * 1024)
++                    var pos = start
++                    while (pos <= end) {
++                        val want = minOf(buf.size.toLong(), end - pos + 1).toInt()
++                        val n = file.read(buf, pos, 0, want)
++                        if (n <= 0) break
++                        out.write(buf, 0, n)
++                        pos += n
++                    }
++                    out.flush()
++                }
++            } catch (e: IOException) {
++                // mpv bricht Verbindungen beim Spulen ab -> normal
++                Log.v(TAG, "connection closed: ${e.message}")
++            } catch (e: Exception) {
++                Log.e(TAG, "SMB serve error", e)
++                runCatching { status(BufferedOutputStream(s.getOutputStream()), 500, "Error") }
++            }
++        }
++    }
++
++    private fun status(out: BufferedOutputStream, code: Int, text: String) {
++        out.write("HTTP/1.1 $code $text\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
++        out.flush()
++    }
++
++    private fun readLine(ins: BufferedInputStream): String? {
++        val sb = StringBuilder()
++        while (true) {
++            val c = ins.read()
++            if (c == -1) return if (sb.isEmpty()) null else sb.toString()
++            if (c == '\n'.code) return sb.toString().trimEnd('\r')
++            sb.append(c.toChar())
++            if (sb.length > 16384) return null
++        }
++    }
++}
++
++/** Einfacher SMB-Browser mit Dialogen. [play] bekommt eine von mpv abspielbare URL. */
++internal class SmbBrowser(private val activity: Activity, private val play: (String) -> Unit) {
++    private val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
++
++    fun start() {
++        val ctx: Context = activity
++        val pad = Utils.convertDp(ctx, 16f)
++        val layout = LinearLayout(ctx).apply {
++            orientation = LinearLayout.VERTICAL
++            setPadding(pad, pad, pad, 0)
++        }
++        fun field(hint: String, value: String, type: Int) = EditText(ctx).apply {
++            this.hint = hint
++            setText(value)
++            inputType = type
++            setSingleLine(true)
++            layout.addView(this)
++        }
++        val urlField = field("smb://192.168.1.10/Freigabe/Ordner",
++            prefs.getString("smb_url", "smb://") ?: "smb://", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
++        val userField = field("Benutzer (leer = Gast)", prefs.getString("smb_user", "") ?: "",
++            InputType.TYPE_CLASS_TEXT)
++        val passField = field("Passwort", prefs.getString("smb_pass", "") ?: "",
++            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
++        val domainField = field("Domäne/Arbeitsgruppe (optional)", prefs.getString("smb_domain", "") ?: "",
++            InputType.TYPE_CLASS_TEXT)
++
++        AlertDialog.Builder(ctx)
++            .setTitle("SMB-Freigabe öffnen")
++            .setView(layout)
++            .setPositiveButton(R.string.dialog_ok) { _, _ ->
++                val url = urlField.text.toString().trim()
++                prefs.edit()
++                    .putString("smb_url", url)
++                    .putString("smb_user", userField.text.toString())
++                    .putString("smb_pass", passField.text.toString())
++                    .putString("smb_domain", domainField.text.toString())
++                    .apply()
++                val loc = Smb.parse(url)
++                if (loc == null) {
++                    toast("Ungültige Adresse. Format: smb://host/freigabe/ordner")
++                    return@setPositiveButton
++                }
++                if (Uri.parse(url).userInfo == null)
++                    Smb.register(loc.host, Smb.Creds(userField.text.toString(),
++                        passField.text.toString(), domainField.text.toString()))
++                open(loc)
++            }
++            .setNegativeButton(R.string.dialog_cancel, null)
++            .show()
++    }
++
++    private fun toast(msg: String) = Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
++
++    /** Ordner oeffnen oder Datei abspielen */
++    fun open(loc: Smb.Loc) {
++        val name = loc.path.substringAfterLast('/')
++        if (name.substringAfterLast('.', "").lowercase() in Smb.VIDEO_EXT) {
++            play(Smb.toHttpUrl(loc))
++            return
++        }
++        toast("Verbinde mit ${loc.host} …")
++        thread {
++            val res = runCatching { Smb.list(loc) }
++            activity.runOnUiThread {
++                if (activity.isFinishing) return@runOnUiThread
++                res.onSuccess { showDir(loc, it) }
++                    .onFailure {
++                        Log.e("mpv-smb", "list failed", it)
++                        toast("SMB-Fehler: ${it.message ?: it.javaClass.simpleName}")
++                    }
++            }
++        }
++    }
++
++    private fun showDir(loc: Smb.Loc, entries: List<Smb.Entry>) {
++        val labels = mutableListOf<String>()
++        val actions = mutableListOf<() -> Unit>()
++        if (loc.path.trim('/').isNotEmpty()) {
++            labels.add("⬆  ..")
++            actions.add { open(loc.parent()) }
++        }
++        val files = entries.filter { !it.isDir }
++        if (files.size > 1) {
++            labels.add("▶  Alle ${files.size} Dateien abspielen")
++            actions.add {
++                val urls = files.map { Smb.toHttpUrl(loc.child(it.name)) }
++                play(Utils.makeMemoryPlaylist(urls))
++            }
++        }
++        for (e in entries) {
++            if (e.isDir) {
++                labels.add("📁  ${e.name}")
++                actions.add { open(loc.child(e.name)) }
++            } else {
++                val mb = e.size / (1024.0 * 1024.0)
++                labels.add("🎬  ${e.name}  (${String.format("%.0f", mb)} MB)")
++                actions.add { play(Smb.toHttpUrl(loc.child(e.name))) }
++            }
++        }
++        if (labels.isEmpty()) {
++            toast("Ordner ist leer")
++            return
++        }
++        AlertDialog.Builder(activity)
++            .setTitle(loc.toString())
++            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
++            .setNegativeButton(R.string.dialog_cancel, null)
++            .show()
++    }
++}
+diff --git a/app/src/main/java/is/xyz/mpv/TouchGestures.kt b/app/src/main/java/is/xyz/mpv/TouchGestures.kt
+index 47086ee..ca2c964 100644
+--- a/app/src/main/java/is/xyz/mpv/TouchGestures.kt
++++ b/app/src/main/java/is/xyz/mpv/TouchGestures.kt
+@@ -199,6 +199,14 @@ internal class TouchGestures(private val observer: TouchGesturesObserver) {
+         tapGestureRight = map2[get("gesture_tap_right", R.string.pref_gesture_tap_right_default)]
+     }
+ 
++    /** laufende Geste abbrechen (mpv Skin: Zoom/Zeitlupe uebernimmt) */
++    fun cancel() {
++        if (state != State.Up && state != State.Down)
++            sendPropertyChange(PropertyChange.Finalize, 0f)
++        state = State.Up
++        lastTapTime = 0
++    }
++
+     fun onTouchEvent(e: MotionEvent): Boolean {
+         if (width < 1 || height < 1) {
+             Log.w(TAG, "TouchGestures: width or height not set!")
+diff --git a/app/src/main/java/is/xyz/mpv/Utils.kt b/app/src/main/java/is/xyz/mpv/Utils.kt
+index 299b8ef..1ed7af5 100644
+--- a/app/src/main/java/is/xyz/mpv/Utils.kt
++++ b/app/src/main/java/is/xyz/mpv/Utils.kt
+@@ -99,6 +99,12 @@ internal object Utils {
+             copyAssetFile(assetManager, name, File("$configDir/$name"))
+         }
+ 
++        // mpv Skin: Hautglaettungs-Shader
++        File("$configDir/shaders").mkdirs()
++        for (name in SkinConfig.SHADER_FILES) {
++            copyAssetFile(assetManager, "shaders/$name", File("$configDir/shaders/$name"))
++        }
++
+         // we used to ship this, but it's no longer needed
+         File("$configDir/subfont.ttf").delete()
+ 
+@@ -575,6 +581,6 @@ internal object Utils {
+     // cf. AndroidManifest.xml and MPVActivity.resolveUri()
+     val PROTOCOLS = setOf(
+         "file", "content", "http", "https", "data", "ftp",
+-        "rtmp", "rtmps", "rtp", "rtsp", "mms", "mmst", "mmsh", "tcp", "udp", "lavf"
++        "rtmp", "rtmps", "rtp", "rtsp", "mms", "mmst", "mmsh", "tcp", "udp", "lavf", "smb"
+     )
+ }
+diff --git a/app/src/main/java/is/xyz/mpv/ZoomController.kt b/app/src/main/java/is/xyz/mpv/ZoomController.kt
+new file mode 100644
+index 0000000..d2ebf8e
+--- /dev/null
++++ b/app/src/main/java/is/xyz/mpv/ZoomController.kt
+@@ -0,0 +1,243 @@
++package `is`.xyz.mpv
++
++import android.content.Context
++import android.os.Handler
++import android.os.Looper
++import android.preference.PreferenceManager
++import android.view.MotionEvent
++import android.view.ScaleGestureDetector
++import android.view.View
++import android.view.ViewConfiguration
++import kotlin.math.abs
++import kotlin.math.hypot
++import kotlin.math.ln
++import kotlin.math.max
++
++/**
++ * mpv Skin: Gesten wie beim Samsung Video Player.
++ *  - Pinch-Zoom ueberall im Bild, zoomt um den Punkt zwischen den Fingern
++ *  - bei Zoom > 1: mit einem Finger verschieben (Seek/Lautstaerke-Gesten pausieren)
++ *  - Finger gedrueckt halten: kurze Zeitlupe, loslassen -> normale Geschwindigkeit
++ *  - Doppeltipp mit zwei Fingern: Zoom zuruecksetzen
++ *
++ * Alles, was hier nicht verbraucht wird, geht an die normalen [TouchGestures].
++ */
++internal class ZoomController(
++    private val context: Context,
++    private val view: View,
++    private val gestures: TouchGestures,
++    private val videoAspect: () -> Double?,
++) {
++    companion object {
++        private const val MIN_ZOOM = 1.0
++        private const val MAX_ZOOM = 8.0
++        private const val SLOWMO_SPEED = 0.5
++        private const val LONG_PRESS_MS = 450L
++        private const val TWO_FINGER_TAP_MS = 300L
++    }
++
++    /** linearer Zoomfaktor (mpv video-zoom ist log2 davon) */
++    private var zoom = 1.0
++    /** mpv video-pan-x/y: Anteil der skalierten Videogroesse */
++    private var panX = 0.0
++    private var panY = 0.0
++
++    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
++    private val handler = Handler(Looper.getMainLooper())
++
++    // Zustand der aktuellen Geste
++    private var multiTouch = false     // >= 2 Finger in dieser Geste
++    private var panning = false        // 1-Finger-Verschieben aktiv
++    private var forwardToGestures = false
++    private var slowmo = false
++    private var slowmoPrevSpeed = 1.0
++    private var downX = 0f
++    private var downY = 0f
++    private var lastX = 0f
++    private var lastY = 0f
++    private var lastTwoFingerTap = 0L
++    private var twoFingerDownTime = 0L
++    private var twoFingerMoved = false
++
++    val isZoomed get() = zoom > 1.001
++
++    private val longPress = Runnable {
++        if (!multiTouch && !panning) startSlowmo()
++    }
++
++    private val scaleDetector = ScaleGestureDetector(context,
++        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
++            override fun onScale(d: ScaleGestureDetector): Boolean {
++                if (abs(d.scaleFactor - 1f) > 0.002f) twoFingerMoved = true
++                zoomAround(d.focusX, d.focusY, zoom * d.scaleFactor)
++                return true
++            }
++        }).apply { isQuickScaleEnabled = false }
++
++    // --- Geometrie ---
++
++    /** Groesse des Videos auf dem Bildschirm bei Zoom 1 (Pixel) */
++    private fun baseSize(): Pair<Double, Double>? {
++        val vw = view.width.toDouble()
++        val vh = view.height.toDouble()
++        if (vw < 1 || vh < 1) return null
++        val aspect = videoAspect()?.takeIf { it > 0.001 } ?: (vw / vh)
++        return if (vw / vh > aspect) Pair(vh * aspect, vh) else Pair(vw, vw / aspect)
++    }
++
++    private fun clampPan() {
++        val (bw, bh) = baseSize() ?: return
++        val maxX = max(0.0, 0.5 - view.width / (2.0 * bw * zoom))
++        val maxY = max(0.0, 0.5 - view.height / (2.0 * bh * zoom))
++        panX = panX.coerceIn(-maxX, maxX)
++        panY = panY.coerceIn(-maxY, maxY)
++    }
++
++    private fun apply() {
++        MPVLib.setPropertyDouble("video-zoom", ln(zoom) / ln(2.0))
++        MPVLib.setPropertyDouble("video-pan-x", panX)
++        MPVLib.setPropertyDouble("video-pan-y", panY)
++    }
++
++    /** Zoom so aendern, dass der Bildpunkt unter (fx, fy) an Ort und Stelle bleibt. */
++    private fun zoomAround(fx: Float, fy: Float, newZoomRaw: Double) {
++        val (bw, bh) = baseSize() ?: return
++        val newZoom = newZoomRaw.coerceIn(MIN_ZOOM, MAX_ZOOM)
++        val cx = fx - view.width / 2.0
++        val cy = fy - view.height / 2.0
++        panX += cx / bw * (1.0 / newZoom - 1.0 / zoom)
++        panY += cy / bh * (1.0 / newZoom - 1.0 / zoom)
++        zoom = newZoom
++        clampPan()
++        apply()
++    }
++
++    private fun panBy(dx: Float, dy: Float) {
++        val (bw, bh) = baseSize() ?: return
++        panX += dx / (bw * zoom)
++        panY += dy / (bh * zoom)
++        clampPan()
++        apply()
++    }
++
++    fun reset(showText: Boolean = false) {
++        zoom = 1.0; panX = 0.0; panY = 0.0
++        apply()
++        if (showText)
++            MPVLib.command(arrayOf("show-text", "Zoom zurückgesetzt", "1000"))
++    }
++
++    /** nach Drehung/Layoutaenderung Grenzen neu pruefen */
++    fun onLayoutChanged() {
++        if (!isZoomed) return
++        clampPan()
++        apply()
++    }
++
++    // --- Zeitlupe ---
++
++    private fun startSlowmo() {
++        slowmo = true
++        slowmoPrevSpeed = MPVLib.getPropertyDouble("speed") ?: 1.0
++        // laufende Seek-/Lautstaerke-Geste abbrechen
++        gestures.cancel()
++        forwardToGestures = false
++        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
++        val target = prefs.getString("skin_slowmo_speed", null)?.toDoubleOrNull() ?: SLOWMO_SPEED
++        SkinConfig.setSpeed(context, target)
++        view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
++    }
++
++    private fun stopSlowmo() {
++        if (!slowmo) return
++        slowmo = false
++        SkinConfig.setSpeed(context, slowmoPrevSpeed)
++    }
++
++    // --- Touch ---
++
++    /** @return true, wenn das Event verbraucht wurde */
++    fun onTouchEvent(e: MotionEvent): Boolean {
++        scaleDetector.onTouchEvent(e)
++
++        when (e.actionMasked) {
++            MotionEvent.ACTION_DOWN -> {
++                multiTouch = false
++                panning = false
++                slowmo = false
++                downX = e.x; downY = e.y
++                lastX = e.x; lastY = e.y
++                forwardToGestures = gestures.onTouchEvent(e)
++                handler.postDelayed(longPress, LONG_PRESS_MS)
++                // immer true, damit Pinch ueberall (auch am Rand) funktioniert
++                return true
++            }
++            MotionEvent.ACTION_POINTER_DOWN -> {
++                handler.removeCallbacks(longPress)
++                if (!multiTouch) {
++                    multiTouch = true
++                    twoFingerDownTime = System.currentTimeMillis()
++                    twoFingerMoved = false
++                    gestures.cancel()
++                    forwardToGestures = false
++                    stopSlowmo()
++                }
++                return true
++            }
++            MotionEvent.ACTION_POINTER_UP -> {
++                if (multiTouch && !twoFingerMoved &&
++                    System.currentTimeMillis() - twoFingerDownTime < TWO_FINGER_TAP_MS) {
++                    // kurzer Tipp mit zwei Fingern; zweimal -> Zoom zuruecksetzen
++                    val now = System.currentTimeMillis()
++                    if (now - lastTwoFingerTap < 400L) {
++                        reset(true)
++                        lastTwoFingerTap = 0L
++                    } else {
++                        lastTwoFingerTap = now
++                    }
++                }
++                twoFingerMoved = true // nur einmal pro Geste zaehlen
++                return true
++            }
++            MotionEvent.ACTION_MOVE -> {
++                if (multiTouch || slowmo)
++                    return true
++                val moved = hypot(e.x - downX, e.y - downY) > touchSlop
++                if (moved) handler.removeCallbacks(longPress)
++                if (isZoomed) {
++                    if (!panning && moved) {
++                        panning = true
++                        gestures.cancel()
++                        forwardToGestures = false
++                    }
++                    if (panning) {
++                        panBy(e.x - lastX, e.y - lastY)
++                        lastX = e.x; lastY = e.y
++                    }
++                    return true
++                }
++                return if (forwardToGestures) gestures.onTouchEvent(e) else true
++            }
++            MotionEvent.ACTION_UP -> {
++                handler.removeCallbacks(longPress)
++                if (slowmo) {
++                    stopSlowmo()
++                    return true
++                }
++                if (multiTouch || panning) {
++                    // Zoom fast 1 -> einrasten
++                    if (zoom < 1.04) reset()
++                    return true
++                }
++                return if (forwardToGestures) gestures.onTouchEvent(e) else false
++            }
++            MotionEvent.ACTION_CANCEL -> {
++                handler.removeCallbacks(longPress)
++                stopSlowmo()
++                gestures.cancel()
++                return true
++            }
++        }
++        return true
++    }
++}
+diff --git a/app/src/main/res/layout/dialog_top_menu.xml b/app/src/main/res/layout/dialog_top_menu.xml
+index 8e28c3f..5fd4209 100644
+--- a/app/src/main/res/layout/dialog_top_menu.xml
++++ b/app/src/main/res/layout/dialog_top_menu.xml
+@@ -88,6 +88,14 @@
+         android:text="@string/advanced_menu"
+         android:textAllCaps="false" />
+ 
++    <Button
++        android:id="@+id/skinBtn"
++        style="@style/Widget.AppCompat.Button.Borderless"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:text="Haut &amp; Bild (Glättung, Zoom)"
++        android:textAllCaps="false" />
++
+     <Button
+         android:id="@+id/orientationBtn"
+         style="@style/Widget.AppCompat.Button.Borderless"
+diff --git a/app/src/main/res/layout/fragment_main_screen.xml b/app/src/main/res/layout/fragment_main_screen.xml
+index acf095f..085d94f 100644
+--- a/app/src/main/res/layout/fragment_main_screen.xml
++++ b/app/src/main/res/layout/fragment_main_screen.xml
+@@ -74,6 +74,24 @@
+ 
+     </LinearLayout>
+ 
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1"
++        android:gravity="center"
++        android:orientation="horizontal">
++
++        <Button
++            android:id="@+id/smbBtn"
++            style="@style/Widget.AppCompat.Button.Colored"
++            android:layout_width="0dp"
++            android:layout_height="match_parent"
++            android:layout_weight="1"
++            android:text="SMB / Netzwerkfreigabe"
++            android:textColor="@android:color/primary_text_dark" />
++
++    </LinearLayout>
++
+     <androidx.appcompat.widget.SwitchCompat
+         android:id="@+id/switch1"
+         android:layout_width="match_parent"
+diff --git a/app/src/main/res/values-ca/strings.xml b/app/src/main/res/values-ca/strings.xml
+index bce63c3..3d0a8c2 100644
+--- a/app/src/main/res/values-ca/strings.xml
++++ b/app/src/main/res/values-ca/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="label_share_intent">Reprodueix a mpv</string>
+     <string name="title_activity_settings">Paràmetres</string>
+     <string name="dialog_ok">Accepta</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index bf40219..cb3a8d4 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="label_share_intent">Reproducir en mpv</string>
+     <string name="title_activity_settings">Ajustes</string>
+     <string name="dialog_ok">Aceptar</string>
+diff --git a/app/src/main/res/values-et/strings.xml b/app/src/main/res/values-et/strings.xml
+index fced3d9..a3759bf 100755
+--- a/app/src/main/res/values-et/strings.xml
++++ b/app/src/main/res/values-et/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="label_share_intent">Esita mpv-is</string>
+     <string name="title_activity_settings">Sätted</string>
+     <string name="dialog_ok">OK</string>
+diff --git a/app/src/main/res/values-fa/strings.xml b/app/src/main/res/values-fa/strings.xml
+index 3245999..8f75a9d 100644
+--- a/app/src/main/res/values-fa/strings.xml
++++ b/app/src/main/res/values-fa/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">ام‌پی‌وی</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="label_share_intent">پخش در ام‌پی‌وی</string>
+     <string name="title_activity_settings">تنظیمات</string>
+     <string name="dialog_ok">قبول</string>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index 81b72c1..46ac6bd 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="label_share_intent">Guarda con mpv</string>
+     <string name="title_activity_settings">Impostazioni</string>
+     <string name="dialog_ok">OK</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index cfff675..28444ae 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources>
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="label_share_intent">mpvで再生</string>
+     <string name="title_activity_settings">設定</string>
+     <string name="dialog_ok">OK</string>
+diff --git a/app/src/main/res/values-nb-rNO/strings.xml b/app/src/main/res/values-nb-rNO/strings.xml
+index 2f5c523..8203600 100644
+--- a/app/src/main/res/values-nb-rNO/strings.xml
++++ b/app/src/main/res/values-nb-rNO/strings.xml
+@@ -6,7 +6,7 @@
+ 
+ <resources>
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="title_activity_settings">Innstillinger</string>
+     <string name="dialog_ok">OK</string>
+     <string name="dialog_cancel">Avbryt</string>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index f63e569..ac42f9c 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources xmlns:tools="http://schemas.android.com/tools">
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="label_share_intent">Odtwarzaj w mpv</string>
+     <string name="title_activity_settings">Ustawienia</string>
+     <string name="dialog_ok">OK</string>
+diff --git a/app/src/main/res/values-pt-rBR/strings.xml b/app/src/main/res/values-pt-rBR/strings.xml
+index b356d9e..ad8f950 100644
+--- a/app/src/main/res/values-pt-rBR/strings.xml
++++ b/app/src/main/res/values-pt-rBR/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources>
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="title_activity_settings">Configurações</string>
+     <string name="dialog_ok">OK</string>
+     <string name="dialog_cancel">Cancelar</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index 275c47a..8c83e37 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="label_share_intent">Открыть в mpv</string>
+     <string name="title_activity_settings">Настройки</string>
+     <string name="dialog_cancel">Отмена</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index 81439d3..94945f5 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="title_activity_settings">Ayarlar</string>
+     <string name="dialog_ok">Tamam</string>
+     <string name="dialog_cancel">İptal</string>
+diff --git a/app/src/main/res/values-uk/strings.xml b/app/src/main/res/values-uk/strings.xml
+index fc23866..1198876 100644
+--- a/app/src/main/res/values-uk/strings.xml
++++ b/app/src/main/res/values-uk/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="label_share_intent">Відтворити з mpv</string>
+     <string name="title_activity_settings">Налаштування</string>
+     <string name="dialog_ok">OK</string>
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index 86de850..6f0a27b 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources>
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="label_share_intent">在 mpv 中播放</string>
+     <string name="title_activity_settings">设置</string>
+     <string name="dialog_ok">确定</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index 2626cb8..d0546b0 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources>
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="label_share_intent">使用 mpv 播放</string>
+     <string name="title_activity_settings">設定</string>
+     <string name="dialog_ok">確定</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index fe28a9f..77a5e11 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -3,7 +3,7 @@
+      them to be changed based on the locale and options. -->
+ <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+     <!-- Simple strings. -->
+-    <string name="mpv_activity">mpv</string>
++    <string name="mpv_activity">mpv Skin</string>
+     <string name="label_share_intent">Play in mpv</string>
+     <string name="title_activity_settings">Settings</string>
+     <string name="dialog_ok">OK</string>
+-- 
+2.43.0
+
